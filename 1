@@ -1,0 +1,158 @@
+<!DOCTYPE html><html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <title>نظام إدارة الفلوس</title>
+  <style>
+    body { font-family: Arial; background:#111; color:#eee; padding:20px }
+    h1 { color:#4ade80 }
+    .box { border:1px solid #333; padding:15px; margin-bottom:15px; border-radius:8px }
+    button { padding:6px 12px; cursor:pointer; margin:3px }
+    input, select { padding:6px; margin:5px 0 }
+    .locked { opacity:0.5; pointer-events:none }
+    ul { list-style:none; padding:0 }
+    li { border-bottom:1px solid #333; padding:5px 0 }
+  </style>
+</head>
+<body>
+  <h1>📊 نظام إدارة الفلوس</h1>  <div class="box">
+    <button onclick="toggleLock()">🔒 / 🔓 قفل المحفظة</button>
+    <span id="lockStatus"></span>
+  </div>  <div class="box" id="controls">
+    <h3>➕ إضافة مبلغ</h3>
+    <input type="number" id="amount" placeholder="المبلغ بالجنيه" />
+    <br />
+    <select id="section"></select>
+    <br />
+    <select id="status">
+      <option value="pending">مؤجَّل</option>
+      <option value="paid">مدفوع</option>
+    </select>
+    <br />
+    <button onclick="addMoney()">إضافة</button>
+  </div>  <div class="box">
+    <h3>📂 الأرصدة</h3>
+    <p>💰 التحويش: <span id="saving">0</span></p>
+    <p>🕌 الزكاة: <span id="zakat">0</span></p>
+    <div id="debtsView"></div>
+  </div>  <div class="box">
+    <h3>🛠️ إدارة فروع الديون</h3>
+    <input id="newDebtName" placeholder="اسم الفرع الجديد" />
+    <button onclick="addDebtBranchUI()">إضافة فرع</button>
+    <ul id="debtBranches"></ul>
+  </div>  <div class="box">
+    <h3>💾 نسخة احتياطية</h3>
+    <button onclick="exportData()">تصدير ملف</button>
+    <input type="file" onchange="importData(event)" />
+  </div>  <div class="box">
+    <h3>📜 سجل العمليات</h3>
+    <ul id="log"></ul>
+  </div>  <script>
+    const data = JSON.parse(localStorage.getItem('moneySystem')) || {
+      locked:false,
+      saving:0,
+      zakat:0,
+      debts:{ "ديون الزكاة":0 },
+      log:[]
+    };
+
+    function save(){ localStorage.setItem('moneySystem', JSON.stringify(data)); }
+
+    function render(){
+      document.getElementById('saving').textContent = data.saving;
+      document.getElementById('zakat').textContent = data.zakat;
+      document.getElementById('lockStatus').textContent = data.locked ? 'المحفظة مقفولة' : 'المحفظة مفتوحة';
+      document.getElementById('controls').className = data.locked ? 'box locked':'box';
+
+      const debtsView = document.getElementById('debtsView');
+      debtsView.innerHTML = '<h4>💳 الديون</h4>';
+      for (let d in data.debts) debtsView.innerHTML += `<p>${d}: ${data.debts[d]}</p>`;
+
+      const section = document.getElementById('section');
+      section.innerHTML = '<option value="saving">تحويش</option><option value="zakat">زكاة</option>';
+      for (let d in data.debts) section.innerHTML += `<option value="debt:${d}">${d}</option>`;
+
+      const branches = document.getElementById('debtBranches');
+      branches.innerHTML='';
+      for(let d in data.debts){
+        branches.innerHTML += `<li>${d} (${data.debts[d]}) <button onclick="removeDebtBranch('${d}')">حذف</button></li>`;
+      }
+
+      const log = document.getElementById('log');
+      log.innerHTML='';
+      data.log.forEach((l,i)=>{
+        log.innerHTML += `<li>${l.text} <button onclick="removeLog(${i})">حذف</button></li>`;
+      });
+      save();
+    }
+
+    function addMoney(){
+      if(data.locked) return;
+      const amount = Number(amountInput.value);
+      const section = document.getElementById('section').value;
+      const status = document.getElementById('status').value;
+      if(!amount||amount<=0) return alert('مبلغ غير صحيح');
+      const date = new Date().toLocaleString('ar-EG');
+
+      if(section==='saving'){
+        const zak = amount*0.2;
+        data.zakat += zak;
+        data.saving += amount-zak;
+      }
+      else if(section==='zakat') data.zakat+=amount;
+      else if(section.startsWith('debt:')){
+        const name = section.split(':')[1];
+        data.debts[name]+=amount;
+      }
+
+      data.log.unshift({text:`${date} | إضافة ${amount} | ${section} | ${status}`});
+      amountInput.value='';
+      render();
+    }
+
+    function removeLog(i){
+      if(data.locked) return;
+      if(!confirm('هل أنت متأكد من حذف هذه العملية؟')) return;
+      data.log.splice(i,1);
+      render();
+    }
+
+    function toggleLock(){ data.locked=!data.locked; render(); }
+
+    function addDebtBranchUI(){
+      const name = newDebtName.value.trim();
+      if(!name||data.debts[name]) return;
+      data.debts[name]=0;
+      newDebtName.value='';
+      render();
+    }
+
+    function removeDebtBranch(name){
+      if(!confirm('حذف الفرع؟')) return;
+      delete data.debts[name];
+      render();
+    }
+
+    function exportData(){
+      const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'money-backup.json';
+      a.click();
+    }
+
+    function importData(e){
+      const file = e.target.files[0];
+      if(!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if(confirm('سيتم استبدال البيانات الحالية، متأكد؟')){
+          localStorage.setItem('moneySystem', reader.result);
+          location.reload();
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    render();
+  </script></body>
+</html>
